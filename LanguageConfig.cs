@@ -47,19 +47,18 @@ public static class LanguageConfig
         }        
     }
 
-    private static Dictionary<string, Config> GetRawConfig(string? path)
+    private static Dictionary<string, Config> GetRawConfig(string? path, bool isPath)
     {
+        string content = isPath ? File.Exists(path) ? File.ReadAllText(path) : "" : path ?? "";
         Dictionary<string, Config> configs = new(
-            (File.Exists(path) 
-                ? JsonSerializer.Deserialize<Dictionary<string, Config>>(File.ReadAllText(path)) 
-                : null) ?? new Dictionary<string, Config>(), 
+            JsonSerializer.Deserialize<Dictionary<string, Config>>(content) ?? new(), 
             StringComparer.OrdinalIgnoreCase);
         return configs;
     }
 
-    public static Dictionary<Keys, Config>? DeserializeConfig(string? path)
+    public static Dictionary<Keys, Config>? DeserializeConfig(string? path, bool isPath = true)
     {
-        var rawConfig = GetRawConfig(path);
+        var rawConfig = GetRawConfig(path, isPath);
         Dictionary<Keys, Config> configs = new();
         
         foreach (string key in rawConfig.Keys)
