@@ -16,7 +16,7 @@ public class Transpiler
     public bool _usedJavaScript = false;
     public bool _usedPython = false;
     private readonly string _build;
-    private readonly Dictionary<string, LanguageConfig.Config> _configs;
+    private readonly Dictionary<LanguageConfig.Keys, LanguageConfig.Config> _configs;
     private readonly List<Tokens.Token> _functionModifiers = new();
 
     // Fully-parsed user-defined classes, collected separately from the
@@ -32,7 +32,7 @@ public class Transpiler
         Tokens.TokenType.Async, Tokens.TokenType.Virtual, Tokens.TokenType.Override, Tokens.TokenType.Sealed
     ];
 
-    public Transpiler(List<Tokens.Token> tokens, string build, Dictionary<string, LanguageConfig.Config> configs, bool verbose)
+    public Transpiler(List<Tokens.Token> tokens, string build, Dictionary<LanguageConfig.Keys, LanguageConfig.Config> configs, bool verbose)
     {
         _tokens = tokens;
         _build = build;
@@ -42,9 +42,9 @@ public class Transpiler
         if (!Directory.Exists(_build))
             throw new DirectoryNotFoundException($"Directory {_build} not found");
 
-        void CopyLanguageFolders(string[] languages)
+        void CopyLanguageFolders(LanguageConfig.Keys[] languages)
         {
-            foreach (string language in languages)
+            foreach (LanguageConfig.Keys language in languages)
             {
                 string[] languageFolders = configs.TryGetValue(language, out LanguageConfig.Config? config) ? config.libraries : [];
                 foreach (string folder in languageFolders)
@@ -57,10 +57,10 @@ public class Transpiler
         }
         
         CopyLanguageFolders([
-            "JAVASCRIPT",
-            "TYPESCRIPT",
-            "PYTHON",
-            "VENEER"
+            LanguageConfig.Keys.Javascript,
+            LanguageConfig.Keys.Typescript,
+            LanguageConfig.Keys.Python,
+            LanguageConfig.Keys.Veneer
         ]);
     }
 
@@ -84,7 +84,7 @@ public class Transpiler
 
     public string Transpile()
     {
-        string imports = _configs.TryGetValue("CSHARP", out LanguageConfig.Config? config) ? string.Join('\n', config.imports) : "";
+        string imports = _configs.TryGetValue(LanguageConfig.Keys.Csharp, out LanguageConfig.Config? config) ? string.Join('\n', config.imports) : "";
         
         StringBuilder sb = new();
         
@@ -334,7 +334,7 @@ public class Transpiler
     }
 
     // Parse C# function notation into a function of foreign language for compiling
-    private string CreateForeignFunction(string parameters, string language, string body, string returnType, string functionName, bool isAsync = false)
+    private string CreateForeignFunction(string parameters, LanguageConfig.Keys language, string body, string returnType, string functionName, bool isAsync = false)
     {
         // Local helper to parse structured variable/type information out of individual token streams
         (string BaseType, int ArrayRank, string Name) ParseParamFromTokens(List<Tokens.Token> toks)
@@ -364,30 +364,30 @@ public class Transpiler
         }
 
         // Mapping layer matching Veneer type syntax structures to your target runtime systems
-        string MapTypeToLanguage(string baseType, int rank, string lang)
+        string MapTypeToLanguage(string baseType, int rank, LanguageConfig.Keys lang)
         {
             switch (lang)
             {
-                case "CSHARP":
-                case "JAVA":
+                case LanguageConfig.Keys.Csharp:
+                case LanguageConfig.Keys.Java:
                     string csBase = baseType switch
                     {
                         "int" => "int",
                         "long" => "long",
                         "float" => "float",
                         "double" => "double",
-                        "bool" => lang == "JAVA" ? "boolean" : "bool",
+                        "bool" => lang == LanguageConfig.Keys.Java ? "boolean" : "bool",
                         "char" => "char",
-                        "string" => lang == "JAVA" ? "String" : "string",
+                        "string" => lang == LanguageConfig.Keys.Java ? "String" : "string",
                         "void" => "void",
                         _ => baseType
                     };
                     if (rank == 0) return csBase;
-                    return lang == "CSHARP"
+                    return lang == LanguageConfig.Keys.Csharp
                         ? csBase + "[" + new string(',', rank - 1) + "]"
                         : csBase + string.Concat(Enumerable.Repeat("[]", rank));
 
-                case "TYPESCRIPT":
+                case LanguageConfig.Keys.Typescript:
                     string tsBase = baseType switch
                     {
                         "int" or "float" or "double" or "long" => "number",
@@ -399,9 +399,8 @@ public class Transpiler
                     if (rank == 0) return tsBase;
                     return tsBase + string.Concat(Enumerable.Repeat("[]", rank));
 
-                case "C":
-                case "C++":
-                case "CPP":
+                case LanguageConfig.Keys.C:
+                case LanguageConfig.Keys.Cplusplus:
                     string cBase = baseType switch
                     {
                         "int" => "int",
@@ -410,14 +409,14 @@ public class Transpiler
                         "double" => "double",
                         "bool" => "bool",
                         "char" => "char",
-                        "string" => lang == "C" ? "const char*" : "std::string",
+                        "string" => lang == LanguageConfig.Keys.C ? "const char*" : "std::string",
                         "void" => "void",
                         _ => baseType
                     };
                     if (rank == 0) return cBase;
                     return cBase + new string('*', rank);
 
-                case "RUST":
+                case LanguageConfig.Keys.Rust:
                     if (baseType == "void") return "()";
                     string rustBase = baseType switch
                     {
@@ -435,7 +434,7 @@ public class Transpiler
                     for (int i = 0; i < rank; i++) rustType = $"&[{rustType}]";
                     return rustType;
 
-                case "GO":
+                case LanguageConfig.Keys.Go:
                     if (baseType == "void") return "";
                     string goBase = baseType switch
                     {
@@ -455,9 +454,6 @@ public class Transpiler
                     return "";
             }
         }
-
-        // Clean structural target name rules
-        string langUpper = language.ToUpper().Trim().Replace("\"", "");
         
         // 1. Process and extract properties of the Return Type string
         List<Tokens.Token> returnToks = Lexer.LexText(returnType).Where(t => t.Type != Tokens.TokenType.EndOfFile).ToList();
@@ -503,34 +499,33 @@ public class Transpiler
         List<string> argStrings = new();
         foreach ((string BaseType, int ArrayRank, string Name) p in parsedParams)
         {
-            string typeStr = MapTypeToLanguage(p.BaseType, p.ArrayRank, langUpper);
-            switch (langUpper)
+            string typeStr = MapTypeToLanguage(p.BaseType, p.ArrayRank, language);
+            switch (language)
             {
-                case "PYTHON":
-                case "JAVASCRIPT":
+                case LanguageConfig.Keys.Python:
+                case LanguageConfig.Keys.Javascript:
                     argStrings.Add(p.Name);
                     break;
-                case "TYPESCRIPT":
+                case LanguageConfig.Keys.Typescript:
                     argStrings.Add($"{p.Name}: {typeStr}");
                     break;
-                case "CSHARP":
-                case "JAVA":
-                case "C":
-                case "C++":
-                case "CPP":
+                case LanguageConfig.Keys.Csharp:
+                case LanguageConfig.Keys.Java:
+                case LanguageConfig.Keys.C:
+                case LanguageConfig.Keys.Cplusplus:
                     argStrings.Add($"{typeStr} {p.Name}");
                     break;
-                case "RUST":
+                case LanguageConfig.Keys.Rust:
                     argStrings.Add($"{p.Name}: {typeStr}");
                     break;
-                case "GO":
+                case LanguageConfig.Keys.Go:
                     argStrings.Add($"{p.Name} {typeStr}");
                     break;
             }
         }
 
         string formattedArgs = string.Join(", ", argStrings);
-        string retTypeStr = MapTypeToLanguage(retBase, retRank, langUpper);
+        string retTypeStr = MapTypeToLanguage(retBase, retRank, language);
         string osSpecificLeadingText = "";
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
@@ -538,35 +533,34 @@ public class Transpiler
         }
 
         // 4. Output final code block syntax skeleton templates
-        switch (langUpper)
+        switch (language)
         {
-            case "PYTHON":
+            case LanguageConfig.Keys.Python:
                 return $"def {functionName}({formattedArgs}):\n{body}";
                 
-            case "JAVASCRIPT":
+            case LanguageConfig.Keys.Javascript:
                 return $"export default function {functionName}({formattedArgs}) {{\n{body}\n}}";
                 
-            case "TYPESCRIPT":
+            case LanguageConfig.Keys.Typescript:
                 return $"export default function {functionName}({formattedArgs}): {retTypeStr} {{\n{body}\n}}";
                 
-            case "CSHARP":
+            case LanguageConfig.Keys.Csharp:
                 retTypeStr = isAsync ? returnType == "void" ? "Task" : $"Task<{returnType}>" : returnType;
                 formattedArgs = string.Join("", Lexer.LexText(parameters).Select(EmitTokenFormatting).ToArray());
                 return $"{retTypeStr} {functionName}({formattedArgs}) {{\n{body}\n}}";
                 
-            case "JAVA":
+            case LanguageConfig.Keys.Java:
                 string argsComma = formattedArgs.Length > 0 ? ", " : string.Empty;
                 return $"@CEntryPoint(name = \"{functionName}X\")\npublic static {retTypeStr} {functionName}(IsolateThread thread{argsComma}{formattedArgs}) {{\n{body}\n}}";
-            case "C":
+            case LanguageConfig.Keys.C:
                 return $"{osSpecificLeadingText} {retTypeStr} {functionName}({formattedArgs}) {{\n{body}\n}}";
-            case "CPP":
-            case "C++":
+            case LanguageConfig.Keys.Cplusplus:
                 return $"extern \"C\" {{\n {osSpecificLeadingText} {retTypeStr} {functionName}({formattedArgs}) {{\n{body}\n}}\n}}";
-            case "RUST":
+            case LanguageConfig.Keys.Rust:
                 string rustRet = retBase == "void" ? "" : $" -> {retTypeStr}";
                 return $"#[no_mangle]\nfn {functionName}({formattedArgs}){rustRet} {{\n{body}\n}}";
                 
-            case "GO":
+            case LanguageConfig.Keys.Go:
                 string goRet = retBase == "void" ? "" : $" {retTypeStr}";
                 return $"//export {functionName}\nfunc {functionName}({formattedArgs}){goRet} {{\n{body}\n}}";
                 
@@ -621,7 +615,7 @@ public class Transpiler
     }
 
     // Generate library file for languages that support DLLImport utility of c#
-    public string? CompileFunction(string function, string language, string cWrapper = "", string functionName = "")
+    public string? CompileFunction(string function, LanguageConfig.Keys language, string cWrapper = "", string functionName = "")
     {
         string AddExtension(string file)
         {
@@ -636,6 +630,7 @@ public class Transpiler
             
             return file;
         }
+
         
         LanguageConfig.Config languageConfig = _configs.TryGetValue(language, out LanguageConfig.Config? config) 
             ? config 
@@ -646,9 +641,8 @@ public class Transpiler
         string name = Guid.NewGuid().ToString();
         switch (language)
         {
-            case "C++":
-            case "CPP":
-            case "C":
+            case LanguageConfig.Keys.Cplusplus:
+            case LanguageConfig.Keys.C:
                 string[] headerFiles = new string[libraries.Length];
                 for (int i = 0; i < headerFiles.Length; i++)
                 {
@@ -667,8 +661,8 @@ public class Transpiler
                                     #include <iostream>
                                     #include <string>
                                     """;
-                string finalImports = language == "C" ?  cImports : cppImports;
-                string fileType = language == "C" ? ".c" : ".cpp";
+                string finalImports = language == LanguageConfig.Keys.C ?  cImports : cppImports;
+                string fileType = language == LanguageConfig.Keys.C ? ".c" : ".cpp";
                 
                 string cFile = Path.Join(_build, $"{name}{fileType}");
                 File.WriteAllText(cFile, $"{finalImports}\n{imports}\n{function}");
@@ -684,7 +678,7 @@ public class Transpiler
                     arguments = $"-dynamiclib -fPIC -O3 {cFile} -o {cOutputFile}";
                 
 
-                string compiler = language == "C" ? "gcc" : "g++";
+                string compiler = language == LanguageConfig.Keys.C ? "gcc" : "g++";
                 ProcessStartInfo cStartInfo = new ProcessStartInfo
                 {
                     FileName = compiler,
@@ -703,7 +697,7 @@ public class Transpiler
                     File.Delete(cHeaderFile);
                 
                 return cOutputFile;
-            case "RUST":
+            case LanguageConfig.Keys.Rust:
                 string rustBuildDir = Path.Join(_build, $"{name}");
                 string rustSourceBuildDir = Path.Join(rustBuildDir, "src");
                 Directory.CreateDirectory(rustBuildDir);
@@ -747,7 +741,7 @@ public class Transpiler
                 Directory.Delete(rustBuildDir, true);
                 
                 return rustOutputFile;
-            case "GO":
+            case LanguageConfig.Keys.Go:
                 string goBuildDir = Path.Join(_build, $"{name}");
                 Directory.CreateDirectory(goBuildDir);
                 string[] goFolders = languageConfig.libraries;
@@ -788,7 +782,7 @@ public class Transpiler
                 File.Delete(Path.Join(_build, $"{name}.h"));
                 Directory.Delete(goBuildDir, true);
                 return goOutputFile;
-            case "JAVA":
+            case LanguageConfig.Keys.Java:
                 string javaBuildDir = Path.Join(_build, name);
                 Directory.CreateDirectory(javaBuildDir);
 
@@ -902,7 +896,7 @@ public class Transpiler
     }
     
     // Generate c# code for outliers out of languages
-    private string? GenerateOutlierCode(string language, string function, string parameters, string returnType, string name, bool appendImports = true)
+    private string? GenerateOutlierCode(LanguageConfig.Keys language, string function, string parameters, string returnType, string name, bool appendImports = true)
     {
         string imports = _configs.TryGetValue(language, out LanguageConfig.Config? config) 
             ? appendImports 
@@ -915,7 +909,7 @@ public class Transpiler
 
         switch (language)
         {
-            case "JAVASCRIPT":
+            case LanguageConfig.Keys.Javascript:
                 _usedJavaScript = true;
                 string embeddedString = isVoid ? "" : $"<{returnType}>";
                 List<string> jsParamsToks = Lexer
@@ -936,7 +930,7 @@ public class Transpiler
                                   $"{jsParams});");
                 jsBody.AppendLine("}");
                 return jsBody.ToString();
-            case "TYPESCRIPT":
+            case LanguageConfig.Keys.Typescript:
                 string uuidName = Guid.NewGuid().ToString();
                 string typescriptFile = Path.Join(_build, $"{uuidName}.ts");
                 string javascriptFile = Path.Join(_build, $"{uuidName}.js");
@@ -957,8 +951,8 @@ public class Transpiler
                 string output = File.ReadAllText(javascriptFile);
                 File.Delete(javascriptFile);
                 File.Delete(typescriptFile);
-                return GenerateOutlierCode("JAVASCRIPT", output, parameters, returnType, name, false);
-            case "PYTHON":
+                return GenerateOutlierCode(LanguageConfig.Keys.Javascript, output, parameters, returnType, name, false);
+            case LanguageConfig.Keys.Python:
                 _usedPython = true;
                 List<string> pyParamToks = Lexer
                     .LexText(parameters)
@@ -983,12 +977,12 @@ public class Transpiler
     }
 
     // Translates: Foregin Code Block to c# code, handling the interop layer
-    private string ParseChip(string language, string parameters, string body, string returnType, string functionName)
+    private string ParseChip(string languageKey, string parameters, string body, string returnType, string functionName)
     {
-        language = language.ToUpper().TrimStart('\"').TrimEnd('\"');
+        LanguageConfig.Keys language = LanguageConfig.StringToKey(languageKey);
         
         bool isAsync = false;
-        if (language == "CSHARP")
+        if (language == LanguageConfig.Keys.Csharp)
         {
             foreach (Tokens.Token token in _functionModifiers)
                 if (token.Type == Tokens.TokenType.Async)
@@ -1004,7 +998,7 @@ public class Transpiler
                 .Select(n => n.Value)
                 .ToList();
         
-        if (language == "CSHARP")
+        if (language == LanguageConfig.Keys.Csharp)
         {
             _functionModifiers.Clear();
             return $"{string.Join(" ", baseToks)} {foreignFunction}";
@@ -1012,7 +1006,7 @@ public class Transpiler
 
         string cWrapper = "";
         string entryPoint = "";
-        if (language == "JAVA")
+        if (language == LanguageConfig.Keys.Java)
         {
             entryPoint = $"{functionName}X";
             List<string> paramToks = Lexer
@@ -1043,7 +1037,7 @@ public class Transpiler
                                  graal_create_isolate(NULL, &isolate, &thread);
                              }
                          }
-                         {{CreateForeignFunction(parameters, "C", cWrapperBody, returnType, functionName)}}
+                         {{CreateForeignFunction(parameters, LanguageConfig.Keys.C, cWrapperBody, returnType, functionName)}}
                          """;
         }
 

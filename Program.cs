@@ -26,8 +26,8 @@ internal abstract class Program
         Directory.CreateDirectory(tempSourceDir);
         Directory.CreateDirectory(tempDllBuildDir);
         
-        Dictionary<string, LanguageConfig.Config>? configs = LanguageConfig.DeserializeConfig(opts.ConfigFile);
-        configs ??= new Dictionary<string, LanguageConfig.Config>();
+        Dictionary<LanguageConfig.Keys, LanguageConfig.Config>? configs = LanguageConfig.DeserializeConfig(opts.ConfigFile);
+        configs ??= new Dictionary<LanguageConfig.Keys, LanguageConfig.Config>();
 
         bool implementJavaScript = false;
         bool implementPython = false;
@@ -50,7 +50,7 @@ internal abstract class Program
 
         (string content, string name)[] VeneerImports()
         {
-            string[] imports = configs.TryGetValue("VENEER", out var config) ? config.imports : [];
+            string[] imports = configs.TryGetValue(LanguageConfig.Keys.Veneer, out var config) ? config.imports : [];
             List<(string content, string name)> modules = new();
 
             foreach (string import in imports)
@@ -96,7 +96,7 @@ internal abstract class Program
                 Console.WriteLine($"Transpiler for {name}: {result}");
         }
 
-        string[] csharpLibraries = configs.TryGetValue("CSHARP", out LanguageConfig.Config? config) ? config.libraries : [];
+        string[] csharpLibraries = configs.TryGetValue(LanguageConfig.Keys.Csharp, out LanguageConfig.Config? config) ? config.libraries : [];
         string? executablePath = Compiler.CompileFolder(
             sourceFolder: tempSourceDir, 
             buildDirectory: Path.GetFullPath(opts.BuildDirectory), 
