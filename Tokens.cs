@@ -20,7 +20,7 @@ public static class Tokens
         Public, Private, Protected, Internal,
         Static, ReadOnly, Const,
         Async, Virtual, Override, Sealed, Await,
-        Tooth, Language,
+        Tooth, Language, Embed,
 
         // Operators
         Plus, Minus, Star, Slash, Modulo,

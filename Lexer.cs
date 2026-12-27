@@ -30,6 +30,7 @@ public static class Lexer
         { "func", Tokens.TokenType.Function },
         { "tooth", Tokens.TokenType.Tooth },
         { "language", Tokens.TokenType.Language },
+        { "embed", Tokens.TokenType.Embed },
         { "class", Tokens.TokenType.Class },
         { "struct", Tokens.TokenType.Struct },
         { "new", Tokens.TokenType.New },
@@ -101,7 +102,8 @@ public static class Lexer
             Tokens.TokenType.Async,
             Tokens.TokenType.Virtual,
             Tokens.TokenType.Override,
-            Tokens.TokenType.Sealed
+            Tokens.TokenType.Sealed,
+            Tokens.TokenType.Embed
         ];
         return toothModifiers.Contains(type);
     }

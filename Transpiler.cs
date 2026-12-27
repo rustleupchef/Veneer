@@ -529,7 +529,7 @@ public class Transpiler
         string osSpecificLeadingText = "";
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            osSpecificLeadingText = "__delspec(dllexport)";
+            osSpecificLeadingText = "__declspec(dllexport)";
         }
 
         // 4. Output final code block syntax skeleton templates
@@ -1028,12 +1028,31 @@ public class Transpiler
     private string ParseChip(string languageKey, string parameters, string body, string returnType, string functionName)
     {
         LanguageConfig.Keys language = LanguageConfig.StringToKey(languageKey);
+
+        bool isEmbed = false;
+        bool isAsync = false;
+        foreach (var token in _functionModifiers)
+        {
+            if (token.Type == Tokens.TokenType.Async) isAsync = true;
+            if (token.Type == Tokens.TokenType.Embed) isEmbed = true;
+        }
         
         string foreignFunction = CreateForeignFunction(parameters, language, body, returnType, functionName);
         if (_verbose)
             Console.WriteLine($"Foreign function: {foreignFunction}");
 
+        if (isEmbed && language == LanguageConfig.Keys.Csharp)
+        {
+            var embedToks = _functionModifiers
+                .Where(n => n.Type != Tokens.TokenType.Embed)
+                .Select(n => n.Value)
+                .ToList();
+            if (isAsync) returnType = returnType == "void" ? "Task" : $"Task<{returnType}>";
+            return $"\n{string.Join(" ", embedToks)} {returnType} {functionName} ({parameters}){{\n{body}\n}}\n";
+        }
+
         List<string> baseToks = _functionModifiers
+                .Where(n => n.Type == Tokens.TokenType.Embed)
                 .Select(n => n.Value)
                 .ToList();
 
@@ -1056,7 +1075,7 @@ public class Transpiler
             string osSpecificLeadingText = "";
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                osSpecificLeadingText = "__delspec(dllexport) ";
+                osSpecificLeadingText = "__declspec(dllexport) ";
             }
             cWrapper = $$"""
                          #include "VeneerTooth.class.h"
@@ -1078,7 +1097,10 @@ public class Transpiler
         if (File.Exists(libraryFile))
         {
             List<string> compiledToks = _functionModifiers
-                .Where(n => n.Value != "static" && n.Value != "async")
+                .Where(n => 
+                    n.Type != Tokens.TokenType.Static && 
+                    n.Type != Tokens.TokenType.Async &&
+                    n.Type != Tokens.TokenType.Embed)
                 .Select(n => n.Value)
                 .ToList();
             _functionModifiers.Clear();
