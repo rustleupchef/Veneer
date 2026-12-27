@@ -334,7 +334,7 @@ public class Transpiler
     }
 
     // Parse C# function notation into a function of foreign language for compiling
-    private string CreateForeignFunction(string parameters, LanguageConfig.Keys language, string body, string returnType, string functionName, bool isAsync = false)
+    private string CreateForeignFunction(string parameters, LanguageConfig.Keys language, string body, string returnType, string functionName)
     {
         // Local helper to parse structured variable/type information out of individual token streams
         (string BaseType, int ArrayRank, string Name) ParseParamFromTokens(List<Tokens.Token> toks)
@@ -545,17 +545,19 @@ public class Transpiler
                 return $"export default function {functionName}({formattedArgs}): {retTypeStr} {{\n{body}\n}}";
                 
             case LanguageConfig.Keys.Csharp:
-                retTypeStr = isAsync ? returnType == "void" ? "Task" : $"Task<{returnType}>" : returnType;
                 formattedArgs = string.Join("", Lexer.LexText(parameters).Select(EmitTokenFormatting).ToArray());
-                return $"{retTypeStr} {functionName}({formattedArgs}) {{\n{body}\n}}";
+                return $"[UnmanagedCallersOnly(EntryPoint = \"{functionName}\")]\npublic static {retTypeStr} {functionName}({formattedArgs}) {{\n{body}\n}}";
                 
             case LanguageConfig.Keys.Java:
                 string argsComma = formattedArgs.Length > 0 ? ", " : string.Empty;
                 return $"@CEntryPoint(name = \"{functionName}X\")\npublic static {retTypeStr} {functionName}(IsolateThread thread{argsComma}{formattedArgs}) {{\n{body}\n}}";
+            
             case LanguageConfig.Keys.C:
                 return $"{osSpecificLeadingText} {retTypeStr} {functionName}({formattedArgs}) {{\n{body}\n}}";
+            
             case LanguageConfig.Keys.Cplusplus:
                 return $"extern \"C\" {{\n {osSpecificLeadingText} {retTypeStr} {functionName}({formattedArgs}) {{\n{body}\n}}\n}}";
+            
             case LanguageConfig.Keys.Rust:
                 string rustRet = retBase == "void" ? "" : $" -> {retTypeStr}";
                 return $"#[no_mangle]\nfn {functionName}({formattedArgs}){rustRet} {{\n{body}\n}}";
@@ -744,8 +746,7 @@ public class Transpiler
             case LanguageConfig.Keys.Go:
                 string goBuildDir = Path.Join(_build, $"{name}");
                 Directory.CreateDirectory(goBuildDir);
-                string[] goFolders = languageConfig.libraries;
-                foreach (string goFolder in goFolders)
+                foreach (string goFolder in libraries)
                 {
                     if (!Directory.Exists(goFolder))
                         continue;
@@ -890,6 +891,53 @@ public class Transpiler
                 }
 
                 return gccSucceeded ? javaOutputFile : null;
+            case LanguageConfig.Keys.Csharp:
+                string csharpBuildDir = Path.Join(_build, name);
+                Directory.CreateDirectory(csharpBuildDir);
+
+                string csharpImports = """
+                                       using System;
+                                       using System.Runtime.CompilerServices;
+                                       using System.Runtime.InteropServices;
+                                       """;
+                string csharpNamespace = "namespace VeneerTooth;";
+
+                string csharpClassWrapper = "public class VeneerTooth";
+                
+                string csharpFile = Path.Join(csharpBuildDir,  $"{name}.cs");
+                File.WriteAllText(csharpFile, $"{csharpImports}\n{csharpNamespace}\n{csharpClassWrapper}{{{function}}}");
+                
+                string csharpProjectFile = Path.Join(csharpBuildDir, $"{name}.csproj");
+                File.WriteAllText(csharpProjectFile, 
+                    """
+                    <Project Sdk="Microsoft.NET.Sdk">
+                        <PropertyGroup>
+                            <TargetFramework>net8.0</TargetFramework>
+                            <PublishAot>true</PublishAot>
+                        </PropertyGroup>
+                    </Project>
+                    """);
+
+                ProcessStartInfo csharpInfo = new ProcessStartInfo
+                {
+                    FileName = "dotnet",
+                    Arguments = $"publish -r {RuntimeInformation.RuntimeIdentifier} -c Release -p:AssemblyName={name} -o \"{_build}\"",
+                    WorkingDirectory = csharpBuildDir,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+
+                if (RunProcess(csharpInfo) != 0)
+                    return null;
+                
+                Directory.Delete(csharpBuildDir, true);
+
+                string csharpOutputFile = Path.Join(_build, $"{name}");
+                csharpOutputFile = AddExtension(csharpOutputFile);
+
+                return csharpOutputFile;
             default:
                 return null;
         }
@@ -981,28 +1029,13 @@ public class Transpiler
     {
         LanguageConfig.Keys language = LanguageConfig.StringToKey(languageKey);
         
-        bool isAsync = false;
-        if (language == LanguageConfig.Keys.Csharp)
-        {
-            foreach (Tokens.Token token in _functionModifiers)
-                if (token.Type == Tokens.TokenType.Async)
-                    isAsync = true;
-        }
-        
-        
-        string foreignFunction = CreateForeignFunction(parameters, language, body, returnType, functionName, isAsync);
+        string foreignFunction = CreateForeignFunction(parameters, language, body, returnType, functionName);
         if (_verbose)
             Console.WriteLine($"Foreign function: {foreignFunction}");
 
         List<string> baseToks = _functionModifiers
                 .Select(n => n.Value)
                 .ToList();
-        
-        if (language == LanguageConfig.Keys.Csharp)
-        {
-            _functionModifiers.Clear();
-            return $"{string.Join(" ", baseToks)} {foreignFunction}";
-        }
 
         string cWrapper = "";
         string entryPoint = "";
@@ -1045,7 +1078,7 @@ public class Transpiler
         if (File.Exists(libraryFile))
         {
             List<string> compiledToks = _functionModifiers
-                .Where(n => n.Value != "static")
+                .Where(n => n.Value != "static" && n.Value != "async")
                 .Select(n => n.Value)
                 .ToList();
             _functionModifiers.Clear();
