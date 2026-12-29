@@ -164,6 +164,17 @@ public class Transpiler
         if (token.IsFunctionModifier)
         {
             _functionModifiers.Add(token);
+
+            if (token.Type == Tokens.TokenType.Library || token.Type == Tokens.TokenType.Import)
+            {
+                Consume(Tokens.TokenType.Arrow, "Expected '=>' boundary operator to open foreign code zone.");
+                Consume(Tokens.TokenType.Identifier, "Expected block identifier bounding tag.");
+                Tokens.Token bodyTok = Consume(Tokens.TokenType.ForeignCodeBlock, "Expected raw foreign content packet data.");
+                _functionModifiers[^1] = token with
+                {
+                    Value = bodyTok.Value
+                };
+            }
             return string.Empty;    
         }
         return EmitTokenFormatting(token);
@@ -269,6 +280,18 @@ public class Transpiler
             if (token.IsFunctionModifier)
             {
                 _functionModifiers.Add(token);
+
+                if (token.Type == Tokens.TokenType.Library || token.Type == Tokens.TokenType.Import)
+                {
+                    Consume(Tokens.TokenType.Arrow, "Expected '=>' boundary operator to open foreign code zone.");
+                    Consume(Tokens.TokenType.Identifier, "Expected block identifier bounding tag.");
+                    Tokens.Token bodyTok = Consume(Tokens.TokenType.ForeignCodeBlock, "Expected raw foreign content packet data.");
+                    _functionModifiers[^1] = token with
+                    {
+                        Value = bodyTok.Value
+                    };
+                }
+                
                 continue;
             }
 
@@ -906,7 +929,7 @@ public class Transpiler
                 string csharpClassWrapper = "public class VeneerTooth";
                 
                 string csharpFile = Path.Join(csharpBuildDir,  $"{name}.cs");
-                File.WriteAllText(csharpFile, $"{csharpImports}\n{csharpNamespace}\n{csharpClassWrapper}{{{function}}}");
+                File.WriteAllText(csharpFile, $"{csharpImports}\n{imports}\n{csharpNamespace}\n{csharpClassWrapper}{{{function}}}");
                 
                 string csharpProjectFile = Path.Join(csharpBuildDir, $"{name}.csproj");
                 File.WriteAllText(csharpProjectFile, 

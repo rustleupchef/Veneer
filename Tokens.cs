@@ -19,8 +19,8 @@ public static class Tokens
         New, This, Base,
         Public, Private, Protected, Internal,
         Static, ReadOnly, Const,
-        Async, Virtual, Override, Sealed, Await,
-        Tooth, Language, Embed,
+        Async, Virtual, Override, Sealed, Await, Embed,
+        Tooth, Language, Import, Library,
 
         // Operators
         Plus, Minus, Star, Slash, Modulo,

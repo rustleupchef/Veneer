@@ -30,7 +30,8 @@ public static class Lexer
         { "func", Tokens.TokenType.Function },
         { "tooth", Tokens.TokenType.Tooth },
         { "language", Tokens.TokenType.Language },
-        { "embed", Tokens.TokenType.Embed },
+        { "import", Tokens.TokenType.Import },
+        { "library", Tokens.TokenType.Library },
         { "class", Tokens.TokenType.Class },
         { "struct", Tokens.TokenType.Struct },
         { "new", Tokens.TokenType.New },
@@ -47,7 +48,8 @@ public static class Lexer
         { "virtual", Tokens.TokenType.Virtual },
         { "override", Tokens.TokenType.Override },
         { "sealed", Tokens.TokenType.Sealed },
-        { "await", Tokens.TokenType.Await }
+        { "await", Tokens.TokenType.Await },
+        { "embed", Tokens.TokenType.Embed }
     };
 
     // 2. Operators & Punctuation Dictionary: For literal code symbols
@@ -103,7 +105,9 @@ public static class Lexer
             Tokens.TokenType.Virtual,
             Tokens.TokenType.Override,
             Tokens.TokenType.Sealed,
-            Tokens.TokenType.Embed
+            Tokens.TokenType.Embed,
+            Tokens.TokenType.Import,
+            Tokens.TokenType.Library
         ];
         return toothModifiers.Contains(type);
     }
@@ -309,6 +313,12 @@ public static class Lexer
                 string lexeme = source.Substring(start, i - start);
                 Tokens.TokenType type = ResolveLiteralOrIdentifier(lexeme);
                 tokens.Add(new Tokens.Token(type, lexeme));
+                
+                // Parse imports and library as function modifiers prematurely
+                if (type == Tokens.TokenType.Library || type == Tokens.TokenType.Import)
+                {
+                    tokens[^1] = tokens[^1] with { IsFunctionModifier = true};
+                }
                 
                 // Parse modifiers for tooth in to Tooth Modifiers
                 if (type == Tokens.TokenType.Tooth || type == Tokens.TokenType.Function)
