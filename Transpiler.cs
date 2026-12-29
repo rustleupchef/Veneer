@@ -13,8 +13,8 @@ public class Transpiler
     private readonly List<Tokens.Token> _tokens;
     private int _index;
     private bool _verbose;
-    public bool _usedJavaScript = false;
-    public bool _usedPython = false;
+    public bool _usedJavaScript;
+    public bool _usedPython;
     private readonly string _build;
     private readonly Dictionary<LanguageConfig.Keys, LanguageConfig.Config> _configs;
     private readonly List<Tokens.Token> _functionModifiers = new();
