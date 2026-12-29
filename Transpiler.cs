@@ -294,6 +294,7 @@ public class Transpiler
     private string ParseFunction()
     {
         List<string> baseToks = _functionModifiers
+            .Where(n => n.Type != Tokens.TokenType.Embed)
             .Select(n => n.Value)
             .ToList();
         bool isAsync = false;
