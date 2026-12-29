@@ -641,7 +641,7 @@ public class Transpiler
     }
 
     // Generate library file for languages that support DLLImport utility of c#
-    public string? CompileFunction(string function, LanguageConfig.Keys language, string cWrapper = "", string functionName = "")
+    public string? CompileFunction(string function, LanguageConfig.Keys language, string[] imports, string[] libraries, string cWrapper = "", string functionName = "")
     {
         string AddExtension(string file)
         {
@@ -661,8 +661,8 @@ public class Transpiler
         LanguageConfig.Config languageConfig = _configs.TryGetValue(language, out LanguageConfig.Config? config) 
             ? config 
             : new([], []);
-        string imports = string.Join("\n", languageConfig.imports);
-        string[] libraries = languageConfig.libraries;
+        imports = [.. imports, .. languageConfig.imports];
+        libraries = [.. libraries, .. languageConfig.libraries];
         
         string name = Guid.NewGuid().ToString();
         switch (language)
@@ -691,7 +691,10 @@ public class Transpiler
                 string fileType = language == LanguageConfig.Keys.C ? ".c" : ".cpp";
                 
                 string cFile = Path.Join(_build, $"{name}{fileType}");
-                File.WriteAllText(cFile, $"{finalImports}\n{imports}\n{function}");
+                string cFileContent = $"{finalImports}\n{string.Join('\n', imports)}\n{function}";
+                File.WriteAllText(cFile, cFileContent);
+                if (_verbose) Console.WriteLine($"C/C++ Content: {cFileContent}");
+                
                 string cOutputFile = Path.Join(_build, $"{name}");
 
                 string arguments = "";
@@ -743,9 +746,13 @@ public class Transpiler
                                      {string.Join("\n", languageConfig.libraries)}
                                      """;
                 File.WriteAllText(tomlFile, tomlContent);
+                if (_verbose) Console.WriteLine($"TOML Content: {tomlContent}");
                 
                 string rustFile = Path.Join(rustSourceBuildDir, $"lib.rs");
-                File.WriteAllText(rustFile, $"{imports}\n{function}");
+                string rustFileContent = $"{string.Join('\n', imports)}\n{function}";
+                File.WriteAllText(rustFile, rustFileContent);
+                if (_verbose) Console.WriteLine($"RUST Content: {rustFileContent}");
+                
                 string rustBaseOutputFile = Path.Join(rustBuildDir, "target", "release", AddExtension("librust_bridge"));
                 string rustOutputFile = Path.Join(_build, $"{name}");
                 rustOutputFile = AddExtension(rustOutputFile);
@@ -783,7 +790,10 @@ public class Transpiler
                                    import "C"
                                    """;
                 string goMainFunction = "func main() {}";
-                File.WriteAllText(goFile, $"{goImports}\n{imports}\n{function}\n\n{goMainFunction}");
+                string goFileContent = $"{goImports}\n{string.Join('\n', imports)}\n{function}\n\n{goMainFunction}";
+                File.WriteAllText(goFile, goFileContent);
+                if (_verbose) Console.WriteLine($"GO Content: {goFileContent}");
+                
                 string goModFile = Path.Join(goBuildDir, "go.mod");
                 if (File.Exists(goModFile))
                     goFile = ".";
@@ -831,7 +841,9 @@ public class Transpiler
                                      import org.graalvm.nativeimage.c.function.CEntryPoint;
                                      """;
                 string javaClassWrapper = "public final class VeneerTooth";
-                File.WriteAllText(javaFile, $"{javaImports}\n{imports}\n{javaClassWrapper}{{{function}}}");
+                string javaFileContent = $"{javaImports}\n{string.Join('\n', imports)}\n{javaClassWrapper}{{{function}}}";
+                File.WriteAllText(javaFile, javaFileContent);
+                if (_verbose) Console.WriteLine($"JAVA Content: {javaFileContent}");
 
                 // 1. Run javac using the generated Classpath
                 ProcessStartInfo javaInfo = new ProcessStartInfo
@@ -872,6 +884,7 @@ public class Transpiler
 
                 string javaCFile = Path.Join(javaBuildDir, "main.c");
                 File.WriteAllText(javaCFile, cWrapper);
+                if (_verbose) Console.WriteLine($"JAVA CWRAPPER Content: {cWrapper}");
 
                 string javaOutputFile = Path.Join(javaBuildDir, name);   
                 string javaArguments = "";
@@ -929,18 +942,22 @@ public class Transpiler
                 string csharpClassWrapper = "public class VeneerTooth";
                 
                 string csharpFile = Path.Join(csharpBuildDir,  $"{name}.cs");
-                File.WriteAllText(csharpFile, $"{csharpImports}\n{imports}\n{csharpNamespace}\n{csharpClassWrapper}{{{function}}}");
+                string csharpFileContent = $"{csharpImports}\n{string.Join('\n', imports)}\n{csharpNamespace}\n{csharpClassWrapper}{{{function}}}";
+                File.WriteAllText(csharpFile, csharpFileContent);
+                if (_verbose) Console.WriteLine($"CSHARP Content: {csharpFileContent}");
                 
                 string csharpProjectFile = Path.Join(csharpBuildDir, $"{name}.csproj");
-                File.WriteAllText(csharpProjectFile, 
-                    """
-                    <Project Sdk="Microsoft.NET.Sdk">
-                        <PropertyGroup>
-                            <TargetFramework>net8.0</TargetFramework>
-                            <PublishAot>true</PublishAot>
-                        </PropertyGroup>
-                    </Project>
-                    """);
+                string csProjectContent = """
+                                          <Project Sdk="Microsoft.NET.Sdk">
+                                              <PropertyGroup>
+                                                  <TargetFramework>net8.0</TargetFramework>
+                                                  <PublishAot>true</PublishAot>
+                                              </PropertyGroup>
+                                          </Project>
+                                          """;
+                File.WriteAllText(csharpProjectFile, csProjectContent);
+                
+                if (_verbose) Console.WriteLine($"CSPROJ Content: {csProjectContent}");
 
                 ProcessStartInfo csharpInfo = new ProcessStartInfo
                 {
@@ -968,16 +985,29 @@ public class Transpiler
     }
     
     // Generate c# code for outliers out of languages
-    private string? GenerateOutlierCode(LanguageConfig.Keys language, string function, string parameters, string returnType, string name, bool appendImports = true)
+    private string? GenerateOutlierCode(LanguageConfig.Keys language, string function, string parameters, string returnType, string name, string[] imports, string[] libraries, bool appendImports = true)
     {
-        string imports = _configs.TryGetValue(language, out LanguageConfig.Config? config) 
-            ? appendImports 
-                ? string.Join('\n', config.imports) 
-                : "" 
-            : "";
-        string functionBody = $"{imports}\n{function}";
+        LanguageConfig.Config? languageConfig = _configs.GetValueOrDefault(language);
+        if (languageConfig != null)
+        {
+            imports = [.. imports, .. languageConfig.imports];
+            libraries = [.. libraries, .. languageConfig.libraries];
+        }
+
+        if (!appendImports) imports = libraries = [];
+        
+        foreach (string folder in libraries)
+        {
+            if (!Directory.Exists(folder)) continue;
+            CopyContents(folder, _build);
+        }
+        
+        
+        string functionBody = $"{string.Join('\n', imports)}\n{function}";
         bool isVoid = returnType.Trim().ToLower() == "void";
         string leadingString = isVoid ? "" : $"return ({returnType})";
+        
+        if (_verbose) Console.WriteLine($"Outlier Code: {functionBody}");
 
         switch (language)
         {
@@ -1023,7 +1053,7 @@ public class Transpiler
                 string output = File.ReadAllText(javascriptFile);
                 File.Delete(javascriptFile);
                 File.Delete(typescriptFile);
-                return GenerateOutlierCode(LanguageConfig.Keys.Javascript, output, parameters, returnType, name, false);
+                return GenerateOutlierCode(LanguageConfig.Keys.Javascript, output, parameters, returnType, name, imports, libraries, false);
             case LanguageConfig.Keys.Python:
                 _usedPython = true;
                 List<string> pyParamToks = Lexer
@@ -1055,15 +1085,29 @@ public class Transpiler
 
         bool isEmbed = false;
         bool isAsync = false;
+        string rawImports = String.Empty;
+        string rawLibraries = String.Empty; 
         foreach (var token in _functionModifiers)
         {
             if (token.Type == Tokens.TokenType.Async) isAsync = true;
             if (token.Type == Tokens.TokenType.Embed) isEmbed = true;
+            if (token.Type == Tokens.TokenType.Import) rawImports += token.Value;
+            if (token.Type == Tokens.TokenType.Library) rawLibraries += token.Value;
         }
         
+        string[] imports = rawImports
+            .Split('\n')
+            .Select(n => n.Trim())
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .ToArray();
+        string[] libraries = rawLibraries
+            .Split('\n')
+            .Select(n => n.Trim())
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .ToArray();
+        
         string foreignFunction = CreateForeignFunction(parameters, language, body, returnType, functionName);
-        if (_verbose)
-            Console.WriteLine($"Foreign function: {foreignFunction}");
+        if (_verbose) Console.WriteLine($"Foreign function: {foreignFunction}");
 
         List<string> baseToks = _functionModifiers
                 .Where(n => 
@@ -1075,6 +1119,7 @@ public class Transpiler
         
         if (isEmbed && language == LanguageConfig.Keys.Csharp)
         {
+            _functionModifiers.Clear();
             if (isAsync) returnType = returnType == "void" ? "Task" : $"Task<{returnType}>";
             return $"\n{string.Join(" ", baseToks)} {returnType} {functionName} ({parameters}){{\n{body}\n}}\n";
         }
@@ -1116,14 +1161,16 @@ public class Transpiler
                          """;
         }
 
-        string? libraryFile = CompileFunction(foreignFunction, language, cWrapper, entryPoint);
+        string? libraryFile = CompileFunction(foreignFunction, language, imports, libraries, cWrapper, entryPoint);
         if (File.Exists(libraryFile))
         {
             List<string> compiledToks = _functionModifiers
                 .Where(n => 
                     n.Type != Tokens.TokenType.Static && 
                     n.Type != Tokens.TokenType.Async &&
-                    n.Type != Tokens.TokenType.Embed)
+                    n.Type != Tokens.TokenType.Embed &&
+                    n.Type != Tokens.TokenType.Import &&
+                    n.Type != Tokens.TokenType.Library)
                 .Select(n => n.Value)
                 .ToList();
             _functionModifiers.Clear();
@@ -1132,7 +1179,7 @@ public class Transpiler
         }
         
         _functionModifiers.Clear();
-        return $"{string.Join(" ", baseToks)} {GenerateOutlierCode(language, foreignFunction, parameters, returnType, functionName)}";
+        return $"{string.Join(" ", baseToks)} {GenerateOutlierCode(language, foreignFunction, parameters, returnType, functionName, imports, libraries)}";
     }
 
     // Translates: tooth<[RETURN_TYPE]> [IDENTIFIER] ([ARGS]) language ("[LANG]") => [TAG] \n [CODE] \n [TAG]
