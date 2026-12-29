@@ -1065,20 +1065,19 @@ public class Transpiler
         if (_verbose)
             Console.WriteLine($"Foreign function: {foreignFunction}");
 
+        List<string> baseToks = _functionModifiers
+                .Where(n => 
+                    n.Type != Tokens.TokenType.Embed &&
+                    n.Type != Tokens.TokenType.Import &&
+                    n.Type != Tokens.TokenType.Library)
+                .Select(n => n.Value)
+                .ToList();
+        
         if (isEmbed && language == LanguageConfig.Keys.Csharp)
         {
-            var embedToks = _functionModifiers
-                .Where(n => n.Type != Tokens.TokenType.Embed)
-                .Select(n => n.Value)
-                .ToList();
             if (isAsync) returnType = returnType == "void" ? "Task" : $"Task<{returnType}>";
-            return $"\n{string.Join(" ", embedToks)} {returnType} {functionName} ({parameters}){{\n{body}\n}}\n";
+            return $"\n{string.Join(" ", baseToks)} {returnType} {functionName} ({parameters}){{\n{body}\n}}\n";
         }
-
-        List<string> baseToks = _functionModifiers
-                .Where(n => n.Type != Tokens.TokenType.Embed)
-                .Select(n => n.Value)
-                .ToList();
 
         string cWrapper = "";
         string entryPoint = "";
