@@ -1076,7 +1076,7 @@ public class Transpiler
         }
 
         List<string> baseToks = _functionModifiers
-                .Where(n => n.Type == Tokens.TokenType.Embed)
+                .Where(n => n.Type != Tokens.TokenType.Embed)
                 .Select(n => n.Value)
                 .ToList();
 
